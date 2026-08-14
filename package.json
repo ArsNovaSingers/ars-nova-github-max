@@ -1,0 +1,18 @@
+{
+  "name": "ars-nova-github-max",
+  "version": "1.1.0",
+  "description": "Gloves-off GitHub MCP server: full REST + GraphQL passthrough over HTTP for Claude custom connectors",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "express": "^4.21.2"
+  },
+  "license": "MIT"
+}
