@@ -3,6 +3,7 @@ import {
   ghGraphQL,
   ghUploadAsset,
   ALLOWED_OWNERS,
+  ownersWithOwnToken,
 } from "./gh.js";
 
 /**
@@ -23,6 +24,8 @@ export const TOOLS = [
       "if GitHub's REST API can do it, this can do it, including everything the stock GitHub connector lacks " +
       "(deleting branches, creating releases, managing Actions, org administration). " +
       `Requests are restricted to these owners: ${ALLOWED_OWNERS.join(", ")}. ` +
+      "Each owner can have its own token; calls to /repos/{owner}/... or /orgs/{owner}/... use that owner's token automatically. " +
+      "For owner-less paths such as /search/code, pass token_owner to search with that owner's token. " +
       "A few irreversible calls (deleting a repo or org, removing an org member, transferring a repo) " +
       "additionally require an exact confirmation string, which the error message will tell you. " +
       "Never supply that confirmation unless the user explicitly asked for that exact action. " +
@@ -57,6 +60,11 @@ export const TOOLS = [
           type: "number",
           description: "Optional. Default 45, max 120.",
         },
+        token_owner: {
+          type: "string",
+          description:
+            'Optional. For owner-less paths (/search/..., /user), which allowlisted owner\'s token to use, e.g. "ColoradoChoralNetwork". Ignored when the path names an owner.',
+        },
       },
       required: ["path"],
     },
@@ -68,6 +76,7 @@ export const TOOLS = [
         params: a.params ?? null,
         confirm: a.confirm ?? null,
         timeoutMs: Math.min((a.timeout_seconds || 45) * 1000, 120_000),
+        tokenOwner: a.token_owner ?? null,
       }),
   },
 
@@ -84,6 +93,10 @@ export const TOOLS = [
         query: { type: "string", description: "The GraphQL query or mutation document." },
         variables: { type: "object", description: "Optional variables object." },
         timeout_seconds: { type: "number", description: "Optional. Default 45, max 120." },
+        token_owner: {
+          type: "string",
+          description: 'Optional. Which allowlisted owner\'s token to use, e.g. "ColoradoChoralNetwork". Default: the main token.',
+        },
       },
       required: ["query"],
     },
@@ -92,6 +105,7 @@ export const TOOLS = [
         query: a.query,
         variables: a.variables ?? null,
         timeoutMs: Math.min((a.timeout_seconds || 45) * 1000, 120_000),
+        owner: a.token_owner ?? null,
       }),
   },
 
@@ -344,7 +358,11 @@ export const TOOLS = [
     inputSchema: { type: "object", properties: {} },
     handler: async () => {
       const me = await ghRequest({ method: "GET", path: "/user" });
-      return `allowed_owners: ${ALLOWED_OWNERS.join(", ")}\n\n${me}`;
+      const own = ownersWithOwnToken();
+      return (
+        `allowed_owners: ${ALLOWED_OWNERS.join(", ")}\n` +
+        `owners_with_own_token: ${own.length ? own.join(", ") : "(none; all use GITHUB_TOKEN)"}\n\n${me}`
+      );
     },
   },
 ];
