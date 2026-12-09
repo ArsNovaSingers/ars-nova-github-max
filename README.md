@@ -66,7 +66,8 @@ Repository deletion is not recoverable, which is why it is.
 |---|---|---|
 | `MCP_AUTH_TOKEN` | yes | Connector token; sent by Claude as `?key=`. Server refuses to start without it. |
 | `GITHUB_TOKEN` | yes | Fine-grained PAT. Server refuses to start without it. |
-| `GITHUB_ALLOWED_OWNERS` | no | Comma-separated. Default `ArsNovaSingers`. |
+| `GITHUB_ALLOWED_OWNERS` | no | Comma-separated. Default `ArsNovaSingers`. Add an owner here before giving it its own token below. |
+| `GITHUB_TOKEN_<OWNER>` | no | A second fine-grained PAT for another owner (a fine-grained PAT covers one owner only). Owner upper-cased, non-alphanumerics as `_`, e.g. `GITHUB_TOKEN_COLORADOCHORALNETWORK` from secret `ccn-github-pat`. Calls to that owner's paths use it; `token_owner` picks it for `/search` and GraphQL. Everything else uses `GITHUB_TOKEN`. |
 | `MCP_DISABLED` | no | `1` disables every tool while leaving the service up and diagnosable. |
 
 ## Kill switch

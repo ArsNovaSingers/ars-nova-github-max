@@ -143,15 +143,35 @@ export function assertConfirmed(method, path, confirm) {
   audit("confirm_gate_passed", { method, path, phrase: required });
 }
 
-function token() {
+/**
+ * Per-owner tokens. A fine-grained PAT is tied to ONE resource owner, so a
+ * second GitHub org needs its own token. Set GITHUB_TOKEN_<OWNER> (owner
+ * upper-cased, non-alphanumerics as "_"), e.g. GITHUB_TOKEN_COLORADOCHORALNETWORK.
+ * Requests to that owner use it; everything else uses GITHUB_TOKEN.
+ * The owner allowlist still applies first.
+ */
+export function tokenEnvName(owner) {
+  return "GITHUB_TOKEN_" + String(owner).toUpperCase().replace(/[^A-Z0-9]/g, "_");
+}
+
+export function token(owner = null) {
+  if (owner) {
+    const own = process.env[tokenEnvName(owner)];
+    if (own) return own;
+  }
   const t = process.env.GITHUB_TOKEN || "";
   if (!t) throw new Error("GITHUB_TOKEN is not set on this service.");
   return t;
 }
 
-function baseHeaders(extra = {}) {
+/** Owners that have their own token configured (names only, never values). */
+export function ownersWithOwnToken() {
+  return ALLOWED_OWNERS.filter((o) => !!process.env[tokenEnvName(o)]);
+}
+
+function baseHeaders(extra = {}, owner = null) {
   return {
-    Authorization: `Bearer ${token()}`,
+    Authorization: `Bearer ${token(owner)}`,
     Accept: "application/vnd.github+json",
     "X-GitHub-Api-Version": "2022-11-28",
     "User-Agent": "ars-nova-github-max",
@@ -170,12 +190,17 @@ export async function ghRequest({
   confirm = null,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   raw = false,
+  tokenOwner = null,
 }) {
   const m = String(method).toUpperCase();
   let p = normalisePath(path);
 
   assertOwnerAllowed(p);
   assertConfirmed(m, p, confirm);
+  // Which owner's token signs this call: the path's owner, or for owner-less
+  // paths (/search, /user) an explicitly chosen allowlisted owner.
+  if (tokenOwner) assertOwnerAllowed(`/orgs/${tokenOwner}`);
+  const signer = ownerFromPath(p) || tokenOwner || null;
 
   if (params && typeof params === "object" && Object.keys(params).length) {
     const qs = new URLSearchParams();
@@ -187,7 +212,7 @@ export async function ghRequest({
 
   const url = API + p;
   const started = Date.now();
-  audit("gh_request_start", { method: m, path: p });
+  audit("gh_request_start", { method: m, path: p, signer: signer || "default" });
 
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), timeoutMs);
@@ -197,7 +222,8 @@ export async function ghRequest({
     res = await fetch(url, {
       method: m,
       headers: baseHeaders(
-        body && !raw ? { "Content-Type": "application/json" } : {}
+        body && !raw ? { "Content-Type": "application/json" } : {},
+        signer
       ),
       body: body === null || body === undefined ? undefined : JSON.stringify(body),
       signal: ac.signal,
@@ -252,7 +278,8 @@ function formatResponse(method, path, res, text, durationMs) {
 /** GraphQL passthrough. The org allowlist cannot be enforced structurally
  *  here (the owner lives inside an arbitrary query string), so this is
  *  logged in full and mutations are surfaced clearly in the audit trail. */
-export async function ghGraphQL({ query, variables = null, timeoutMs = DEFAULT_TIMEOUT_MS }) {
+export async function ghGraphQL({ query, variables = null, timeoutMs = DEFAULT_TIMEOUT_MS, owner = null }) {
+  if (owner) assertOwnerAllowed(`/orgs/${owner}`);
   if (typeof query !== "string" || !query.trim()) {
     throw new Error("query is required");
   }
@@ -267,7 +294,7 @@ export async function ghGraphQL({ query, variables = null, timeoutMs = DEFAULT_T
   try {
     res = await fetch(`${API}/graphql`, {
       method: "POST",
-      headers: baseHeaders({ "Content-Type": "application/json" }),
+      headers: baseHeaders({ "Content-Type": "application/json" }, owner),
       body: JSON.stringify({ query, variables: variables || {} }),
       signal: ac.signal,
     });
@@ -294,10 +321,13 @@ export async function ghUploadAsset({ owner, repo, releaseId, name, contentBase6
 
   const res = await fetch(url, {
     method: "POST",
-    headers: baseHeaders({
-      "Content-Type": contentType || "application/octet-stream",
-      "Content-Length": String(buf.length),
-    }),
+    headers: baseHeaders(
+      {
+        "Content-Type": contentType || "application/octet-stream",
+        "Content-Length": String(buf.length),
+      },
+      owner
+    ),
     body: buf,
   });
   const text = await res.text();
